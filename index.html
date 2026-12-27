@@ -14,7 +14,7 @@ button{border:0;border-radius:16px;font-size:20px;padding:14px;touch-action:mani
 button:active{transform:scale(.94)}
 .colors{display:flex;justify-content:space-between;margin-top:10px}
 .colors button{width:44px;height:44px;border-radius:50%;border:2px solid #000;padding:0}
-.horn{width:100%;margin-top:10px;background:#fff;color:#000}
+.sounds button{width:56px;height:56px;font-size:28px;background:#fff}
 .wide{width:100%;margin-bottom:12px}
 [hidden]{display:none!important}
 </style>
@@ -37,7 +37,7 @@ function makeTrain(n,color){
   pair.innerHTML=`<h3>Mašinka ${n}: <span>nepřipojeno</span></h3><button class="con">Připojit</button> <button class="dis">Odpojit</button>`;
   const ctl=document.createElement('div');
   ctl.className='t';
-  ctl.innerHTML=`<div class="row"><button>◀</button><button>✕</button><button>▶</button></div><div class="colors"></div><button class="horn">📢 Houkačka</button>`;
+  ctl.innerHTML=`<div class="row"><button>◀</button><button>✕</button><button>▶</button></div><div class="colors"></div><div class="colors sounds"></div>`;
   pair.style.setProperty('--c',color); ctl.style.setProperty('--c',color);
   $('pairs').append(pair); $('controls').append(ctl);
   const state=pair.querySelector('span');
@@ -57,9 +57,14 @@ function makeTrain(n,color){
     const b=document.createElement('button');
     b.style.background=css;
     b.onclick=()=>out(0x11,0,index);
-    ctl.querySelector('.colors').append(b);
+    ctl.querySelector('.colors:not(.sounds)').append(b);
   }
-  ctl.querySelector('.horn').onclick=()=>out(1,1,9);
+  for(const [id,icon,name] of [[9,'📢','houkačka'],[10,'💨','pára'],[5,'🔔','odjezd ze stanice'],[7,'💧','doplnění vody'],[3,'🛑','brzdy']]){
+    const b=document.createElement('button');
+    b.textContent=icon; b.title=name;
+    b.onclick=()=>out(1,1,id);
+    ctl.querySelector('.sounds').append(b);
+  }
 
   const update=()=>{
     state.textContent=t.ch?'připojeno ✔':'nepřipojeno';
