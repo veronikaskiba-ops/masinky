@@ -5,75 +5,101 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dvě mašinky</title>
 <style>
-body{font-family:sans-serif;margin:0;padding:12px;background:#f2f2f2;color:#111;text-align:center}
-section{background:#fff;border-radius:16px;padding:12px;margin-bottom:12px;border-top:10px solid var(--c)}
-button{font-size:18px;padding:14px;border:0;border-radius:12px;background:var(--c,#333);color:#fff}
-input{width:100%;height:44px;margin:12px 0}
-.stop{background:#c00;width:100%;font-weight:bold}
+html,body{overscroll-behavior:none}
+body{font-family:sans-serif;margin:0;padding:10px;background:#222;color:#fff;text-align:center;user-select:none}
+button{border:0;border-radius:16px;font-size:20px;padding:14px;touch-action:manipulation}
+.t{background:var(--c);color:#000;border-radius:20px;padding:10px;margin-bottom:12px}
+.row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.row button{height:100px;font-size:44px;background:#fff;color:#000}
+button:active{transform:scale(.94)}
+.colors{display:flex;justify-content:space-between;margin-top:10px}
+.colors button{width:44px;height:44px;border-radius:50%;border:2px solid #000;padding:0}
+.horn{width:100%;margin-top:10px;background:#fff;color:#000}
+.wide{width:100%;margin-bottom:12px}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
-<div id="trains"></div>
-<button class="stop" id="all">STOP OBĚ</button>
+<div id="setup"><h2>Párování (pro rodiče)</h2><div id="pairs"></div>
+<button class="wide" id="go" hidden>Přejít k ovládání ▶</button></div>
+<div id="play" hidden><div id="controls"></div>
+<button id="back" style="font-size:14px;background:#444;color:#aaa">⚙ podrž 3 s</button></div>
 <p id="msg"></p>
 <script>
-const SERVICE='00001623-1212-efde-1623-785feabcd123';
-const CHAR='00001624-1212-efde-1623-785feabcd123';
-const msg=document.getElementById('msg');
-const trains=[];
+const SERVICE='00001623-1212-efde-1623-785feabcd123', CHAR='00001624-1212-efde-1623-785feabcd123';
+const $=id=>document.getElementById(id), trains=[];
+const say=s=>$('msg').textContent=s;
 
 function makeTrain(n,color){
-  const el=document.createElement('section');
-  el.style.setProperty('--c',color);
-  el.innerHTML=`<h2>Mašinka ${n}</h2><button class="con">Připojit</button> <span>nepřipojeno</span>
-    <input type="range" min="-100" max="100" step="10" value="0">
-    <div>◀ dozadu &nbsp;&nbsp; dopředu ▶</div><p><button class="stop">STOP</button></p>`;
-  document.getElementById('trains').append(el);
-  const slider=el.querySelector('input'), state=el.querySelector('span');
-  const t={device:null,ch:null,busy:false,dirty:false};
+  const t={device:null,ch:null,queue:Promise.resolve()};
+  const pair=document.createElement('div');
+  pair.className='t';
+  pair.innerHTML=`<h3>Mašinka ${n}: <span>nepřipojeno</span></h3><button class="con">Připojit</button> <button class="dis">Odpojit</button>`;
+  const ctl=document.createElement('div');
+  ctl.className='t';
+  ctl.innerHTML=`<div class="row"><button>◀</button><button>✕</button><button>▶</button></div><div class="colors"></div><button class="horn">📢 Houkačka</button>`;
+  pair.style.setProperty('--c',color); ctl.style.setProperty('--c',color);
+  $('pairs').append(pair); $('controls').append(ctl);
+  const state=pair.querySelector('span');
 
-  t.send=async()=>{
-    t.dirty=true;
-    if(t.busy||!t.ch)return;
-    t.busy=true;
-    try{
-      while(t.dirty){
-        t.dirty=false;
-        const speed=Number(slider.value)&255;
-        await t.ch.writeValueWithoutResponse(new Uint8Array([8,0,0x81,0,0x11,0x51,0,speed]));
-      }
-    }catch(e){msg.textContent='Chyba odeslání: '+e.message}
-    t.busy=false;
+  t.write=bytes=>t.queue=t.queue.then(async()=>{
+    if(t.ch)await t.ch.writeValueWithoutResponse(new Uint8Array(bytes));
+  }).catch(e=>say('Chyba: '+e.message));
+  const out=(port,mode,value)=>t.write([8,0,0x81,port,0x11,0x51,mode,value&255]);
+  const setup=(port,mode)=>t.write([10,0,0x41,port,mode,1,0,0,0,1]);
+  t.drive=s=>out(0,0,s);
+
+  const [left,stop,right]=ctl.querySelectorAll('.row button');
+  left.onclick=()=>t.drive(-50);
+  stop.onclick=()=>t.drive(0);
+  right.onclick=()=>t.drive(50);
+  for(const [index,css] of [[9,'red'],[7,'yellow'],[6,'green'],[3,'blue'],[2,'purple'],[10,'white']]){
+    const b=document.createElement('button');
+    b.style.background=css;
+    b.onclick=()=>out(0x11,0,index);
+    ctl.querySelector('.colors').append(b);
+  }
+  ctl.querySelector('.horn').onclick=()=>out(1,1,9);
+
+  const update=()=>{
+    state.textContent=t.ch?'připojeno ✔':'nepřipojeno';
+    $('go').hidden=!trains.some(o=>o.ch);
   };
-  t.stop=()=>{slider.value=0;t.send()};
-
-  el.querySelector('.con').onclick=async()=>{
+  pair.querySelector('.con').onclick=async()=>{
+    if(t.ch)return;
     try{
       const d=await navigator.bluetooth.requestDevice({filters:[{services:[SERVICE]}]});
-      if(trains.some(o=>o!==t&&o.device&&o.device.id===d.id&&o.ch)){
-        msg.textContent='Tahle mašinka už je připojená na druhém ovladači.';return;
-      }
-      if(t.device&&t.device!==d&&t.device.gatt.connected){t.stop();t.device.gatt.disconnect()}
+      if(trains.some(o=>o!==t&&o.ch&&o.device.id===d.id))return say('Tahle mašinka už je připojená.');
       state.textContent='připojuji…';
       t.device=d;
-      d.ongattserverdisconnected=()=>{if(t.device===d){t.ch=null;slider.value=0;state.textContent='odpojeno'}};
+      d.ongattserverdisconnected=()=>{if(t.device===d){t.ch=null;update();say('Mašinka '+n+' se odpojila.')}};
       const server=await d.gatt.connect();
       const service=await server.getPrimaryService(SERVICE);
       t.ch=await service.getCharacteristic(CHAR);
-      slider.value=0;
-      state.textContent='připojeno';
-      msg.textContent='';
-    }catch(e){state.textContent=t.ch?'připojeno':'nepřipojeno';msg.textContent=e.message}
+      setup(0x11,0); setup(1,1);
+      say('');
+    }catch(e){say(e.message)}
+    update();
   };
-  slider.oninput=t.send;
-  el.querySelector('p .stop').onclick=t.stop;
+  pair.querySelector('.dis').onclick=async()=>{
+    await t.drive(0);
+    if(t.device)t.device.gatt.disconnect();
+    t.ch=null; update();
+  };
   trains.push(t);
 }
 
-makeTrain(1,'#1565c0');
-makeTrain(2,'#2e7d32');
-document.getElementById('all').onclick=()=>trains.forEach(t=>t.stop());
-if(!navigator.bluetooth)msg.textContent='Tento prohlížeč neumí Bluetooth. Otevři stránku v Chromu přes https.';
+makeTrain(1,'#ffd600');
+makeTrain(2,'#2eaf4a');
+
+function show(play){$('setup').hidden=play;$('play').hidden=!play}
+$('go').onclick=()=>show(true);
+let timer;
+$('back').onpointerdown=()=>timer=setTimeout(()=>show(false),3000);
+$('back').onpointerup=$('back').onpointerleave=$('back').onpointercancel=()=>clearTimeout(timer);
+document.oncontextmenu=e=>e.preventDefault();
+document.addEventListener('visibilitychange',()=>{if(document.hidden)trains.forEach(t=>t.drive(0))});
+if(!navigator.bluetooth)say('Otevři stránku v Chromu přes https.');
 </script>
 </body>
 </html>
